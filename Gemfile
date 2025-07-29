@@ -1,4 +1,11 @@
 source "https://rubygems.org"
 
 gem "roda"
+gem "sequel"
+gem "pg"
+gem "async"
+gem "async-http"
 gem "falcon"
+gem "redis"
+gem "async-redis"
+gem "solargraph"
