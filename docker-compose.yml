@@ -1,39 +1,89 @@
 services:
-  api1:
-    container_name: api1
-    hostname: api1
+  api01:
+    container_name: api01
+    hostname: api01
     build: .
     ports:
       - "9292:9292"
     environment:
-        - DATABASE_URL=postgres://${DB_USERNAME}:${DB_PASSWORD}@db:5432/${DB_NAME}
+      - DATABASE_URL
+      - REDIS_URL=redis://cache:6379
     depends_on:
       db:
         condition: service_healthy
+      cache:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:9292 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     volumes:
-      - ./app.rb:/app/app.rb
-      - ./db.rb:/app/db.rb
-      - ./config.ru:/app/config.ru
+      - .:/app
     networks:
       - backend
 
-  api2:
-    container_name: api2
-    hostname: api2
+  api02:
+    container_name: api02
+    hostname: api02
     build: .
     ports:
-      - "9293:9293"
+      - "9293:9292"
     environment:
-      - DATABASE_URL=postgres://${DB_USERNAME}:${DB_PASSWORD}@db:5432/${DB_NAME}
+      - DATABASE_URL
+      - REDIS_URL=redis://cache:6379
     depends_on:
       db:
         condition: service_healthy
+      cache:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:9293 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     volumes:
-      - ./app.rb:/app/app.rb
-      - ./db.rb:/app/db.rb
-      - ./config.ru:/app/config.ru
+      - .:/app
     networks:
       - backend
+
+  worker01:
+    container_name: worker01
+    hostname: worker01
+    build: .
+    command: bundle exec ruby worker.rb
+    environment:
+      - DATABASE_URL
+      - REDIS_URL=redis://cache:6379
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_started
+    volumes:
+      - .:/app
+    networks:
+      - backend
+      - payment-processor
+
+  worker02:
+    container_name: worker02
+    hostname: worker02
+    build: .
+    command: bundle exec ruby worker.rb
+    environment:
+      - DATABASE_URL
+      - REDIS_URL=redis://cache:6379
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_started
+    volumes:
+      - .:/app
+    networks:
+      - backend
+      - payment-processor
 
   db:
     image: postgres:15
@@ -51,7 +101,12 @@ services:
       timeout: 5s
       retries: 5
 
-  nginx:
+  cache:
+    image: redis:alpine
+    networks:
+      - backend
+
+  load_balancer:
     image: nginx:stable
     container_name: nginx_proxy
     ports:
@@ -59,8 +114,8 @@ services:
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
     depends_on:
-      - api1
-      - api2
+      - api01
+      - api02
     networks:
       - backend
 
