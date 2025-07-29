@@ -3,6 +3,7 @@ require "sequel"
 require "async/redis"
 require "json"
 require "securerandom"
+require_relative "db"
 
 DB = Sequel.connect(ENV.fetch("DATABASE_URL"))
 REDIS_URL = ENV.fetch("REDIS_URL")
@@ -47,6 +48,34 @@ class App < Roda
 
       response.status = 202
       { status: "accepted", correlation_id: correlation_id }
+    end
+
+    r.get "payments-summary" do
+      from = r.params['from']
+      to = r.params['to']
+
+      payments = DB[:payments]
+      payments = payments.where(created_at: from..to) if from && to
+
+      summary_data = payments.group_and_count(:processor_used)
+                            .select_append(Sequel.function(:sum, :amount).as(:total_amount))
+                            .to_a
+
+      result = {
+        default: { totalRequests: 0, totalAmount: 0 },
+        fallback: { totalRequests: 0, totalAmount: 0 }
+      }
+
+      summary_data.each do |row|
+        key = row[:processor_used].to_sym
+        result[key] = {
+          totalRequests: row[:count],
+          totalAmount: row[:total_amount].to_f
+        }
+      end
+
+      response['Content-Type'] = 'application/json'
+      result.to_json
     end
   end
 end
