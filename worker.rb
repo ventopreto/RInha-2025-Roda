@@ -9,8 +9,21 @@ PAYMENT_PROCESSORS = {
   fallback: ENV.fetch('FALLBACK_PROCESSOR_URL', 'http://payment-processor-fallback:8080')
 }.freeze
 
-Async::Reactor.run do |task|
-  puts 'Worker: Async reactor started.'
+def save_payment(amount, correlation_id, processor_used, processed_at)
+  Payment.create(
+    amount: amount,
+    correlation_id: correlation_id,
+    status: 'success',
+    processor_used: processor_used,
+    processed_at: processed_at
+  )
+end
+
+def send_payment_to_processor(internet, processor_base_url, payload)
+  internet.post("#{processor_base_url}/payments", { 'Content-Type' => 'application/json' }, payload)
+end
+
+Async do
   internet = Async::HTTP::Internet.new
 
   loop do
@@ -31,40 +44,26 @@ Async::Reactor.run do |task|
         processed_at = Time.now
         payload = payment_data.merge(processed_at: processed_at).to_json
 
-        response = internet.post("#{PAYMENT_PROCESSORS[:default]}/payments", { 'Content-Type' => 'application/json' },
-                                 payload)
+        response = send_payment_to_processor(internet, PAYMENT_PROCESSORS[:default], payload)
 
         raise "Default processor failed with status: #{response.status}" unless response.success?
 
-        Payment.create(
-          amount: payment_data['amount'],
-          correlation_id: correlation_id,
-          status: 'success',
-          processor_used: 'default',
-          processed_at: processed_at
-        )
+        save_payment(payment_data['amount'], correlation_id, 'default', processed_at)
         processed = true
         REDIS.del("correlation_id:#{correlation_id}")
-      rescue StandardError => e
+      rescue StandardError
         response&.close
 
         begin
           processed_at = Time.now
           payload = payment_data.merge(processed_at: processed_at).to_json
-          response = internet.post("#{PAYMENT_PROCESSORS[:fallback]}/payments", { 'Content-Type' => 'application/json' },
-                                   payload)
+          response = send_payment_to_processor(internet, PAYMENT_PROCESSORS[:fallback], payload)
 
           raise "Fallback processor also failed with status: #{response.status}" unless response.success?
 
-          Payment.create(
-            amount: payment_data['amount'],
-            correlation_id: correlation_id,
-            status: 'success',
-            processor_used: 'fallback',
-            processed_at: processed_at
-          )
+          save_payment(payment_data['amount'], correlation_id, 'fallback', processed_at)
           processed = true
-        rescue StandardError => e_fallback
+        rescue StandardError
           retries += 1
           sleep(1 * retries)
         end
