@@ -1,6 +1,4 @@
-require "sequel"
-
-DB = Sequel.connect(ENV.fetch("DATABASE_URL"))
+require_relative 'config/initializers/connections'
 
 begin
   unless DB.table_exists?(:payments)
@@ -13,13 +11,11 @@ begin
       DateTime :created_at, default: Sequel::CURRENT_TIMESTAMP
       DateTime :processed_at, default: Sequel::CURRENT_TIMESTAMP
     end
+    puts 'Payments table created successfully.'
   end
-  puts "Payment saved successfully."
-rescue Sequel::UniqueConstraintViolation => e
-  puts "Duplicate correlation_id: #{e.message}"
 rescue Sequel::DatabaseError => e
-  puts "Database error when saving payment: #{e.message}"
-rescue => e
+  puts "Database error during table check/creation: #{e.message}"
+rescue StandardError => e
   puts "Unexpected error: #{e.class} - #{e.message}"
   puts e.backtrace.join("\n")
 end

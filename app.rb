@@ -1,12 +1,8 @@
-require "roda"
-require "sequel"
-require "async/redis"
-require "json"
-require "securerandom"
-require_relative "db"
-
-DB = Sequel.connect(ENV.fetch("DATABASE_URL"))
-REDIS_URL = ENV.fetch("REDIS_URL")
+require 'roda'
+require 'json'
+require 'securerandom'
+require_relative 'config/initializers/connections'
+require_relative 'db'
 
 class App < Roda
   plugin :json
@@ -14,10 +10,10 @@ class App < Roda
 
   route do |r|
     r.root do
-      { message: "rumo ao async" }
+      { message: 'rumo ao async' }
     end
 
-    r.post "payments" do
+    r.post 'payments' do
       payment_data = r.params
 
       unless payment_data['amount']
@@ -28,29 +24,21 @@ class App < Roda
       payment_data['correlation_id'] ||= SecureRandom.uuid
       correlation_id = payment_data['correlation_id']
 
-      endpoint = Async::Redis::Endpoint.parse(REDIS_URL)
-      redis = Async::Redis::Client.new(endpoint)
-      is_unique = redis.setnx("correlationId:#{correlation_id}", "1")
-      redis.expire("correlationId:#{correlation_id}", 60)
-      redis.close
+      is_unique = REDIS.setnx("correlationId:#{correlation_id}", '1')
 
       unless is_unique
         response.status = 409
-        next { error: "Duplicate correlation_id" }
+        next { error: 'Duplicate correlation_id' }
       end
 
-      Async do
-        endpoint_async = Async::Redis::Endpoint.parse(REDIS_URL)
-        redis_async = Async::Redis::Client.new(endpoint_async)
-        redis_async.lpush("payment_queue", { correlationId: correlation_id, amount: payment_data['amount']}.to_json)
-        redis_async.close
-      end
+      REDIS.expire("correlationId:#{correlation_id}", 60)
+      REDIS.lpush('payment_queue', { correlationId: correlation_id, amount: payment_data['amount'] }.to_json)
 
       response.status = 202
-      { status: "accepted", correlation_id: correlation_id }
+      { status: 'accepted', correlation_id: correlation_id }
     end
 
-    r.get "payments-summary" do
+    r.get 'payments-summary' do
       from = r.params['from']
       to = r.params['to']
 
@@ -58,8 +46,8 @@ class App < Roda
       payments = payments.where(created_at: from..to) if from && to
 
       summary_data = payments.group_and_count(:processor_used)
-                            .select_append(Sequel.function(:sum, :amount).as(:total_amount))
-                            .to_a
+                             .select_append(Sequel.function(:sum, :amount).as(:total_amount))
+                             .to_a
 
       result = {
         default: { totalRequests: 0, totalAmount: 0 },
