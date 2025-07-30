@@ -13,6 +13,24 @@ class App < Roda
       { message: 'rumo ao async' }
     end
 
+    r.get 'healthz' do
+      begin
+        db_status = DB.test_connection
+        redis_status = REDIS.ping == "PONG"
+
+        if db_status && redis_status
+          response.status = 200
+          { status: 'ok', dependencies: { postgres: 'ok', redis: 'ok' } }
+        else
+          response.status = 503
+          { status: 'service unavailable', dependencies: { postgres: db_status, redis: redis_status } }
+        end
+      rescue => e
+        response.status = 503
+        { status: 'service unavailable', error: e.message }
+      end
+    end
+
     r.post 'payments' do
       payment_data = r.params
 

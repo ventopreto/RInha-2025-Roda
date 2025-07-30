@@ -1,91 +1,75 @@
+x-app-base: &app-base
+  build: .
+  environment:
+    - DATABASE_URL
+    - REDIS_URL=redis://cache:6379
+  depends_on:
+    db:
+      condition: service_healthy
+    cache:
+      condition: service_started
+  volumes:
+    - .:/app
+  networks:
+    - backend
+
+x-api-service: &api-service
+  <<: *app-base
+  deploy:
+    resources:
+      limits:
+        cpus: '0.25'
+        memory: '75M'
+
+x-worker-service: &worker-service
+  <<: *app-base
+  command: bundle exec ruby worker.rb
+  networks:
+    - backend
+    - payment-processor
+  deploy:
+    resources:
+      limits:
+        cpus: '0.25'
+        memory: '62M'
+
 services:
   api01:
+    <<: *api-service
     container_name: api01
     hostname: api01
-    build: .
     ports:
       - "9292:9292"
-    environment:
-      - DATABASE_URL
-      - REDIS_URL=redis://cache:6379
-    depends_on:
-      db:
-        condition: service_healthy
-      cache:
-        condition: service_started
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:9292 || exit 1"]
+      test: ["CMD-SHELL", "curl -f http://localhost:9292/healthz || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
-    volumes:
-      - .:/app
-    networks:
-      - backend
 
   api02:
+    <<: *api-service
     container_name: api02
     hostname: api02
-    build: .
     ports:
       - "9293:9292"
-    environment:
-      - DATABASE_URL
-      - REDIS_URL=redis://cache:6379
-    depends_on:
-      db:
-        condition: service_healthy
-      cache:
-        condition: service_started
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:9293 || exit 1"]
+      test: ["CMD-SHELL", "curl -f http://localhost:9293/healthz || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
-    volumes:
-      - .:/app
-    networks:
-      - backend
 
   worker01:
+    <<: *worker-service
     container_name: worker01
     hostname: worker01
-    build: .
-    command: bundle exec ruby worker.rb
-    environment:
-      - DATABASE_URL
-      - REDIS_URL=redis://cache:6379
-    depends_on:
-      db:
-        condition: service_healthy
-      cache:
-        condition: service_started
-    volumes:
-      - .:/app
-    networks:
-      - backend
-      - payment-processor
 
   worker02:
+    <<: *worker-service
     container_name: worker02
     hostname: worker02
-    build: .
-    command: bundle exec ruby worker.rb
-    environment:
-      - DATABASE_URL
-      - REDIS_URL=redis://cache:6379
-    depends_on:
-      db:
-        condition: service_healthy
-      cache:
-        condition: service_started
-    volumes:
-      - .:/app
-    networks:
-      - backend
-      - payment-processor
 
   db:
+    container_name: db
     image: postgres:15
     environment:
       POSTGRES_DB: ${DB_NAME}
@@ -100,11 +84,23 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: '0.3'
+          memory: '40M'
 
   cache:
+    container_name: redis
     image: redis:alpine
+    command: redis-server --save "" --appendonly no
     networks:
       - backend
+    deploy:
+      resources:
+        limits:
+          cpus: '0.1'
+          memory: '20M'
 
   load_balancer:
     image: nginx:stable
@@ -118,6 +114,11 @@ services:
       - api02
     networks:
       - backend
+    deploy:
+      resources:
+        limits:
+          cpus: '0.1'
+          memory: '16M'
 
 volumes:
   pgdata:

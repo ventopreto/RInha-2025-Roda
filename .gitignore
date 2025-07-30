@@ -1,3 +1,4 @@
 .env
 vendor/
 k6/report.html
+k6/partial-results.json

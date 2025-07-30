@@ -16,4 +16,4 @@ ENV PATH="/app/vendor/bundle/bin:$PATH"
 USER app
 EXPOSE 9292
 
-CMD ["bundle", "exec", "falcon", "serve", "--bind", "http://0.0.0.0:9292", "--config", "config.ru"]
+CMD ["bundle", "exec", "falcon", "serve", "--count", "1", "--bind", "http://0.0.0.0:9292", "--config", "config.ru"]
