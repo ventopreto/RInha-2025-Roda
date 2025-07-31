@@ -15,8 +15,8 @@ class PaymentWorker
     fallback: ENV.fetch('FALLBACK_PROCESSOR_URL', 'http://payment-processor-fallback:8080')
   }.freeze
 
-  MAX_RETRIES = 1
-  RETRY_DELAY = 1
+  MAX_RETRIES = 3
+  INITIAL_RETRY_DELAY = 1
 
   def initialize(redis_conn, internet_client)
     @redis = redis_conn
@@ -52,7 +52,8 @@ class PaymentWorker
       break if processed
 
       retries += 1
-      Async::Task.current.sleep(RETRY_DELAY * retries)
+      delay = INITIAL_RETRY_DELAY * (2**retries)
+      Async::Task.current.sleep(delay)
     end
 
     return if processed
@@ -65,7 +66,7 @@ class PaymentWorker
     processors_to_try = @health_checker.healthy_processors
 
     if processors_to_try.empty?
-      LOG.warn("No healthy processors available. Skipping payment attempt.")
+      LOG.warn('No healthy processors available. Skipping payment attempt.')
       return false
     end
 
@@ -100,13 +101,15 @@ class PaymentWorker
   end
 
   def save_payment(amount, correlation_id, processor_used, processed_at)
-    Payment.create(
-      amount: amount,
-      correlation_id: correlation_id,
-      status: 'success',
-      processor_used: processor_used,
-      processed_at: processed_at
-    )
+    DB.transaction do
+      Payment.create(
+        amount: amount,
+        correlation_id: correlation_id,
+        status: 'success',
+        processor_used: processor_used,
+        processed_at: processed_at
+      )
+    end
   end
 end
 
