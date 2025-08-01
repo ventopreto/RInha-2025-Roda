@@ -21,7 +21,6 @@ class HealthChecker
     Async::Task.current.async do
       loop do
         Async::Task.current.sleep(HEALTH_CHECK_INTERVAL)
-        LOG.info('Performing periodic health check...')
         check_all_processors_health.wait
         LOG.info("Periodic health check complete: #{@health_status}")
       end
