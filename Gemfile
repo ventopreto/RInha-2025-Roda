@@ -1,11 +1,12 @@
-source "https://rubygems.org"
+source 'https://rubygems.org'
 
-gem "roda"
-gem "sequel"
-gem "pg"
-gem "async"
-gem "async-http"
-gem "falcon"
-gem "redis"
-gem "async-redis"
-gem "solargraph"
+gem 'async'
+gem 'async-http'
+gem 'async-redis'
+gem 'falcon'
+gem 'pg'
+gem 'redis'
+gem 'roda'
+gem 'sequel'
+gem 'solargraph'
+gem 'async'
