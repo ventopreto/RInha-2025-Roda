@@ -19,7 +19,7 @@ x-api-service: &api-service
     resources:
       limits:
         cpus: '0.25'
-        memory: '75M'
+        memory: '70M'
 
 x-worker-service: &worker-service
   <<: *app-base
@@ -88,7 +88,7 @@ services:
       resources:
         limits:
           cpus: '0.3'
-          memory: '40M'
+          memory: '58M'
 
   cache:
     container_name: redis
@@ -100,7 +100,7 @@ services:
       resources:
         limits:
           cpus: '0.1'
-          memory: '20M'
+          memory: '12M'
 
   load_balancer:
     image: nginx:stable
