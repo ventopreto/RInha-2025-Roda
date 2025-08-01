@@ -15,8 +15,8 @@ class PaymentWorker
     fallback: ENV.fetch('FALLBACK_PROCESSOR_URL', 'http://payment-processor-fallback:8080')
   }.freeze
 
-  MAX_RETRIES = 3
-  INITIAL_RETRY_DELAY = 1
+  MAX_RETRIES = ENV.fetch('MAX_RETRIES', 3).to_i
+  INITIAL_RETRY_DELAY = ENV.fetch('INITIAL_RETRY_DELAY', 1).to_i
 
   def initialize(redis_conn, internet_client)
     @redis = redis_conn
@@ -27,14 +27,15 @@ class PaymentWorker
   def run
     @health_checker.start
 
-    # LOG.info("Worker started. Waiting for payments with concurrency #{ENV.fetch('WORKER_CONCURRENCY', 50)}...")
-    # semaphore = Async::Semaphore.new(ENV.fetch('WORKER_CONCURRENCY', 50).to_i)
+    semaphore = Async::Semaphore.new(ENV.fetch('WORKER_CONCURRENCY', 6).to_i)
 
     loop do
       _queue, job = @redis.brpop('payment_queue', timeout: 1)
       next unless job
 
-      handle_job(job)
+      semaphore.async do
+        handle_job(job)
+      end
     end
   end
 
@@ -73,21 +74,16 @@ class PaymentWorker
     processors_to_try.each do |processor_name|
       response = nil
       begin
-        processed_at = Time.now
-        payload = payment_data.merge(processed_at: processed_at).to_json
+        payload = payment_data.merge(requestedAt: Time.now.iso8601(3))
         processor_url = PAYMENT_PROCESSORS[processor_name]
 
-        response = send_payment_to_processor(processor_url, payload)
+        response = send_payment_to_processor(processor_url, payload.to_json)
         next unless response.success?
 
-        save_payment(payment_data['amount'], payment_data['correlationId'], processor_name.to_s, processed_at)
+        save_payment(payload, processor_name)
         return true
-      rescue Sequel::UniqueConstraintViolation => e
-        LOG.error("Duplicate correlation_id in DB: #{payment_data['correlationId']}. Aborting job. Error: #{e.message}")
+      rescue Sequel::UniqueConstraintViolation
         return true
-      rescue StandardError => e
-        LOG.warn("Error processing payment #{payment_data['correlationId']} with #{processor_name}: #{e.message}")
-        next
       ensure
         response&.close
       end
@@ -100,14 +96,14 @@ class PaymentWorker
     @internet.post("#{processor_base_url}/payments", { 'Content-Type' => 'application/json' }, payload)
   end
 
-  def save_payment(amount, correlation_id, processor_used, processed_at)
+  def save_payment(payload, processor_used)
     DB.transaction do
       Payment.create(
-        amount: amount,
-        correlation_id: correlation_id,
+        amount: payload['amount'],
+        correlation_id: payload['correlationId'].to_s,
         status: 'success',
         processor_used: processor_used,
-        processed_at: processed_at
+        processed_at: payload['requestedAt']
       )
     end
   end
