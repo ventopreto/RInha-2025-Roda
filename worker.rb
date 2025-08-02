@@ -17,6 +17,7 @@ class PaymentWorker
 
   MAX_RETRIES = ENV.fetch('MAX_RETRIES', 3).to_i
   INITIAL_RETRY_DELAY = ENV.fetch('INITIAL_RETRY_DELAY', 1).to_i
+  WORKER_CONCURRENCY = ENV.fetch('WORKER_CONCURRENCY', 6).to_i
 
   def initialize(redis_conn, internet_client)
     @redis = redis_conn
@@ -26,11 +27,10 @@ class PaymentWorker
 
   def run
     @health_checker.start
-
-    semaphore = Async::Semaphore.new(ENV.fetch('WORKER_CONCURRENCY', 6).to_i)
+    semaphore = Async::Semaphore.new(WORKER_CONCURRENCY)
 
     loop do
-      _queue, job = @redis.brpop('payment_queue', timeout: 1)
+      job = find_job
       next unless job
 
       semaphore.async do
@@ -41,29 +41,31 @@ class PaymentWorker
 
   private
 
+  def find_job
+    _queue, job = @redis.brpop('payment_queue', timeout: 1)
+    job
+  end
+
   def handle_job(job)
     payment_data = JSON.parse(job)
-    correlation_id = payment_data['correlationId']
+    processed = process_job_with_retries(payment_data)
 
+    handle_failure(job, payment_data['correlationId']) unless processed
+  end
+
+  def process_job_with_retries(payment_data)
     retries = 0
-    processed = false
-
-    while retries < MAX_RETRIES && !processed
-      processed = process_payment(payment_data)
-      break if processed
+    while retries < MAX_RETRIES
+      return true if attempt_payment(payment_data)
 
       retries += 1
       delay = INITIAL_RETRY_DELAY * (2**retries)
       Async::Task.current.sleep(delay)
     end
-
-    return if processed
-
-    LOG.warn("Failed to process payment #{correlation_id} after all retries. Re-queueing.")
-    @redis.rpush('payment_queue', job)
+    false
   end
 
-  def process_payment(payment_data)
+  def attempt_payment(payment_data)
     processors_to_try = @health_checker.healthy_processors
 
     if processors_to_try.empty?
@@ -71,32 +73,35 @@ class PaymentWorker
       return false
     end
 
-    processors_to_try.each do |processor_name|
-      response = nil
-      begin
-        payload = payment_data.merge(requestedAt: Time.now.iso8601(3))
-        processor_url = PAYMENT_PROCESSORS[processor_name]
-
-        response = send_payment_to_processor(processor_url, payload.to_json)
-        next unless response.success?
-
-        save_payment(payload, processor_name)
-        return true
-      rescue Sequel::UniqueConstraintViolation
-        return true
-      ensure
-        response&.close
-      end
+    processors_to_try.any? do |processor_name|
+      try_processor(processor_name, payment_data)
     end
+  end
 
-    false
+  def try_processor(processor_name, payment_data)
+    response = nil
+    begin
+      payload = payment_data.merge(requestedAt: Time.now.iso8601(3))
+      processor_url = PAYMENT_PROCESSORS[processor_name]
+
+      response = send_payment_to_processor(processor_url, payload.to_json)
+      return false unless response.success?
+
+      handle_successful_payment(payload, processor_name)
+      return true
+    rescue Sequel::UniqueConstraintViolation
+      LOG.info("Payment #{payload['correlationId']} already processed (idempotency).")
+      return true
+    ensure
+      response&.close
+    end
   end
 
   def send_payment_to_processor(processor_base_url, payload)
     @internet.post("#{processor_base_url}/payments", { 'Content-Type' => 'application/json' }, payload)
   end
 
-  def save_payment(payload, processor_used)
+  def handle_successful_payment(payload, processor_used)
     DB.transaction do
       Payment.create(
         amount: payload['amount'],
@@ -106,6 +111,12 @@ class PaymentWorker
         processed_at: payload['requestedAt']
       )
     end
+    LOG.info("Payment #{payload['correlationId']} processed successfully.")
+  end
+
+  def handle_failure(job, correlation_id)
+    LOG.warn("Failed to process payment #{correlation_id} after all retries. Re-queueing.")
+    @redis.rpush('payment_queue', job)
   end
 end
 
