@@ -10,6 +10,7 @@ begin
       String :processor_used
       DateTime :created_at, default: Sequel::CURRENT_TIMESTAMP
       DateTime :processed_at, default: Sequel::CURRENT_TIMESTAMP
+      index :created_at
     end
     puts 'Payments table created successfully.'
   end
