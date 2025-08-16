@@ -8,11 +8,8 @@ RUN useradd -m app
 WORKDIR /app
 ENV BUNDLE_PATH /app/vendor/bundle
 COPY config.ru Gemfile Gemfile.lock ./
-RUN bundle install --jobs 4 --path vendor/bundle
-RUN bundle clean --force
-COPY . .
-RUN chown -R app:app /app
-ENV PATH="/app/vendor/bundle/bin:$PATH"
+RUN bundle install --jobs 4 --retry 3 && bundle clean --force
+COPY --chown=app:app . .
 USER app
 EXPOSE 9292
 
