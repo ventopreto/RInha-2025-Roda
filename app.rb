@@ -33,11 +33,11 @@ class App < Roda
 
     r.post 'payments' do
       validate_payment_payload(r.params)
-      correlation_id = avoid_duplicate_payment(r.params)
+      correlation_id = SecureRandom.uuid
       enqueue_payment(correlation_id, r.params['amount'])
 
       response.status = 202
-      { status: 'accepted', correlation_id: correlation_id }
+      { status: 'accepted' }
     end
 
     r.get 'payments-summary' do
@@ -53,22 +53,9 @@ class App < Roda
 
   def validate_payment_payload(params)
     return if params['amount']
-    
+
     response.status = 422
     request.halt({ error: "Invalid input: 'amount' is required" }.to_json)
-  end
-
-  def avoid_duplicate_payment(params)
-    correlation_id = params['correlation_id'] || SecureRandom.uuid
-    is_unique = REDIS.setnx("correlationId:#{correlation_id}", '1')
-
-    unless is_unique
-      response.status = 409
-      request.halt({ error: 'Duplicate correlation_id' }.to_json)
-    end
-
-    REDIS.expire("correlationId:#{correlation_id}", 60)
-    correlation_id
   end
 
   def enqueue_payment(correlation_id, amount)
@@ -94,7 +81,7 @@ class App < Roda
       fallback: { totalRequests: 0, totalAmount: 0 }
     }
 
-    summary_data.each do |row|
+    summary_data.map do |row|
       key = row[:processor_used].to_sym
       result[key] = {
         totalRequests: row[:count],

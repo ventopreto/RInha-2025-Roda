@@ -6,11 +6,11 @@ begin
       primary_key :id
       Decimal :amount, null: false
       String :correlation_id, unique: true, null: false
-      String :status, null: false
       String :processor_used
       DateTime :created_at, default: Sequel::CURRENT_TIMESTAMP
       DateTime :processed_at, default: Sequel::CURRENT_TIMESTAMP
       index :created_at
+      index [:processor_used, :created_at]
     end
     puts 'Payments table created successfully.'
   end
