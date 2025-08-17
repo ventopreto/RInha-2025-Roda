@@ -13,8 +13,8 @@ class PaymentWorker
   }.freeze
 
   MAX_RETRIES = ENV.fetch('MAX_RETRIES', 3).to_i
-  INITIAL_RETRY_DELAY = ENV.fetch('INITIAL_RETRY_DELAY', 0.005).to_i
-  WORKER_CONCURRENCY = ENV.fetch('WORKER_CONCURRENCY', 5).to_i
+  INITIAL_RETRY_DELAY = ENV.fetch('INITIAL_RETRY_DELAY', 0.006).to_f
+  WORKER_CONCURRENCY = ENV.fetch('WORKER_CONCURRENCY', 9).to_i
 
   def initialize(redis_conn, internet_client)
     @redis = redis_conn
@@ -22,14 +22,12 @@ class PaymentWorker
   end
 
   def run
-    semaphore = Async::Semaphore.new(WORKER_CONCURRENCY)
-
-    loop do
-      job = find_job
-      next unless job
-
-      semaphore.async do
-        handle_job(job)
+    WORKER_CONCURRENCY.times do
+      Async do
+        loop do
+          job = find_job
+          handle_job(job) if job
+        end
       end
     end
   end
