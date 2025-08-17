@@ -10,6 +10,7 @@ x-app-base: &app-base
       condition: service_started
   volumes:
     - .:/app
+    - /app/vendor/bundle
   networks:
     - backend
 
@@ -19,7 +20,7 @@ x-api-service: &api-service
     resources:
       limits:
         cpus: '0.25'
-        memory: '70M'
+        memory: '69M'
 
 x-worker-service: &worker-service
   <<: *app-base
@@ -31,7 +32,7 @@ x-worker-service: &worker-service
     resources:
       limits:
         cpus: '0.25'
-        memory: '60M'
+        memory: '56M'
 
 services:
   api01:
@@ -71,7 +72,7 @@ services:
   db:
     container_name: db
     image: postgres:17-alpine
-    command: postgres -c checkpoint_timeout=600 -c max_wal_size=4096 -c synchronous_commit=0 -c fsync=0 -c full_page_writes=0
+    command: postgres -c checkpoint_timeout=600 -c max_wal_size=4096 -c synchronous_commit=0 -c fsync=0 -c full_page_writes=0 -c random_page_cost=1.1 -c wal_buffers=16MB
     environment:
       POSTGRES_DB: ${DB_NAME}
       POSTGRES_USER: ${DB_USERNAME}
@@ -89,7 +90,7 @@ services:
       resources:
         limits:
           cpus: '0.3'
-          memory: '62M'
+          memory: '73M'
 
   cache:
     container_name: redis
@@ -101,7 +102,7 @@ services:
       resources:
         limits:
           cpus: '0.1'
-          memory: '12M'
+          memory: '13M'
 
   load_balancer:
     image: nginx:stable
@@ -119,7 +120,7 @@ services:
       resources:
         limits:
           cpus: '0.1'
-          memory: '16M'
+          memory: '18M'
 
 volumes:
   pgdata:
