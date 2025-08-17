@@ -20,7 +20,7 @@ x-api-service: &api-service
     resources:
       limits:
         cpus: '0.25'
-        memory: '69M'
+        memory: '70M'
 
 x-worker-service: &worker-service
   <<: *app-base
@@ -32,7 +32,7 @@ x-worker-service: &worker-service
     resources:
       limits:
         cpus: '0.25'
-        memory: '56M'
+        memory: '53M'
 
 services:
   api01:
@@ -90,7 +90,7 @@ services:
       resources:
         limits:
           cpus: '0.3'
-          memory: '73M'
+          memory: '77M'
 
   cache:
     container_name: redis

@@ -3,6 +3,7 @@ require 'json'
 require 'securerandom'
 require_relative 'config/initializers/connections'
 require_relative 'db'
+require_relative 'config/initializers/oj'
 
 class App < Roda
   plugin :json
@@ -65,7 +66,8 @@ class App < Roda
   end
 
   def enqueue_payment(correlation_id, amount)
-    REDIS.lpush('payment_queue', { correlationId: correlation_id, amount: amount }.to_json)
+    amount_in_cents = (amount.to_f * 100).to_i
+    REDIS.lpush('payment_queue', { correlationId: correlation_id, amount: amount_in_cents }.to_json)
   end
 
   def validate_summary_params(params)
@@ -91,7 +93,7 @@ class App < Roda
       key = row[:processor_used].to_sym
       result[key] = {
         totalRequests: row[:count],
-        totalAmount: row[:total_amount].to_f
+        totalAmount: row[:total_amount].to_f / 100.0
       }
     end
 
