@@ -47,6 +47,12 @@ class App < Roda
       response['Content-Type'] = 'application/json'
       format_summary(summary_data).to_json
     end
+
+    r.get 'purge' do
+      DB[:payments].delete
+      response.status = 202
+      { status: 'accepted' }
+    end
   end
 
   private
